@@ -195,6 +195,30 @@
     '[[': () => followPreviousLink()
   };
 
+  // Ctrl+key mappings that work even in text inputs
+  const ctrlKeyMappings = {
+    // Navigation (Ctrl+vim keys)
+    'j': () => scrollBy(0, 60),
+    'k': () => scrollBy(0, -60),
+    'h': () => scrollBy(-60, 0),
+    'l': () => scrollBy(60, 0),
+    'd': () => scrollBy(0, window.innerHeight / 2),
+    'u': () => scrollBy(0, -window.innerHeight / 2),
+    
+    // Find (using ; instead of / to avoid conflicts)
+    ';': () => enterFindMode(),
+    'n': () => findNext(),
+    'm': () => findPrevious(), // Ctrl+M for previous (instead of N)
+    
+    // Quick access
+    '?': () => showHelp(),
+    'Escape': () => resetState(),
+    
+    // History (using safe keys)
+    '[': () => window.history.back(),
+    ']': () => window.history.forward()
+  };
+
   function isInputElement(element) {
     if (!element) return false;
     
@@ -231,8 +255,14 @@
   function shouldIgnoreKey(event) {
     if (!isEnabled) return true;
     if (mode === 'insert') return true;
+    
+    // Allow Ctrl+vim commands even in input fields
+    if (event.ctrlKey && !event.altKey && !event.metaKey) {
+      return false; // Don't ignore Ctrl+key combinations
+    }
+    
     if (isInputElement(event.target)) return true;
-    if (event.ctrlKey || event.altKey || event.metaKey) return true;
+    if (event.altKey || event.metaKey) return true;
     return false;
   }
 
@@ -262,14 +292,36 @@
 
     const key = event.key;
     
-    // Handle manual activation shortcut
-    if (event.ctrlKey && event.shiftKey && key === 'V') {
-      isEnabled = true;
-      mode = 'normal';
-      showMessage('Vim navigation force activated');
-      event.preventDefault();
-      event.stopPropagation();
-      return;
+    // Handle Ctrl+key combinations (work even in text inputs)
+    if (event.ctrlKey && !event.altKey && !event.metaKey) {
+      // Handle manual activation shortcut
+      if (event.shiftKey && key === 'V') {
+        isEnabled = true;
+        mode = 'normal';
+        showMessage('Vim navigation force activated');
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      
+      // Skip common browser shortcuts
+      const browserShortcuts = ['a', 'c', 'v', 'x', 'z', 'y', 's', 'o', 'p', 'g', 'e', 'i', 'b'];
+      if (browserShortcuts.includes(key.toLowerCase())) {
+        return; // Let browser handle these
+      }
+      
+      // Check if this is a Ctrl+vim command
+      if (ctrlKeyMappings[key]) {
+        const repeatCount = parseInt(count) || 1;
+        for (let i = 0; i < repeatCount; i++) {
+          ctrlKeyMappings[key]();
+        }
+        resetKeyState();
+        event.preventDefault();
+        event.stopPropagation();
+        showMessage(`Ctrl+${key} executed`);
+        return;
+      }
     }
     
     if (key === 'Escape') {
