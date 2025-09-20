@@ -700,16 +700,41 @@
       'input[type="submit"]',
       '[onclick]',
       '[role="button"]',
-      '[tabindex]:not([tabindex="-1"])'
+      '[tabindex]:not([tabindex="-1"])',
+      // Canvas-specific and interactive elements
+      '[title]', // Elements with title attributes (like Canvas tasks)
+      'svg[class*="check"]', // SVG elements with check in class name
+      'svg[class*="button"]', // SVG elements with button in class name
+      'div[class*="button"]', // Div elements with button in class name
+      'div[title]', // Div elements with title attributes
+      'span[title]', // Span elements with title attributes
+      '[class*="clickable"]', // Elements with clickable in class name
+      '[class*="interactive"]', // Elements with interactive in class name
+      '[data-testid]', // Elements with test IDs (common in modern apps)
+      '[aria-label]', // Elements with ARIA labels
+      'li[role="menuitem"]', // Menu items
+      'div[role="tab"]', // Tab elements
+      '[role="checkbox"]', // Checkbox roles
+      '[role="option"]' // Option roles
     ];
     
     return Array.from(document.querySelectorAll(selectors.join(', ')))
       .filter(el => {
         const rect = el.getBoundingClientRect();
-        return rect.width > 0 && rect.height > 0 && 
-               rect.top >= 0 && rect.left >= 0 &&
-               rect.bottom <= window.innerHeight && 
-               rect.right <= window.innerWidth;
+        
+        // Basic visibility check
+        if (rect.width <= 0 || rect.height <= 0) return false;
+        if (rect.top < -50 || rect.left < -50) return false;
+        if (rect.bottom > window.innerHeight + 50 || rect.right > window.innerWidth + 50) return false;
+        
+        // Check if element has interactive indicators
+        const hasInteractiveClass = /click|button|interactive|task|check|select|toggle|menu|tab/i.test(el.className);
+        const hasInteractiveAttribute = el.hasAttribute('title') || el.hasAttribute('aria-label') || el.hasAttribute('data-testid');
+        const hasInteractiveParent = el.closest('[onclick], [role="button"], button, a[href]');
+        const hasEventListeners = el.onclick || getComputedStyle(el).cursor === 'pointer';
+        
+        // Include if it matches our selectors or has interactive indicators
+        return hasInteractiveClass || hasInteractiveAttribute || hasInteractiveParent || hasEventListeners;
       });
   }
 
@@ -929,19 +954,43 @@
       '[role="link"]',
       '[role="menuitem"]',
       '[tabindex]:not([tabindex="-1"])',
-      '[contenteditable="true"]'
+      '[contenteditable="true"]',
+      // Canvas-specific and interactive elements
+      '[title]', // Elements with title attributes (like Canvas tasks)
+      'svg[class*="check"]', // SVG elements with check in class name
+      'svg[class*="button"]', // SVG elements with button in class name
+      'div[class*="button"]', // Div elements with button in class name
+      'div[title]', // Div elements with title attributes
+      'span[title]', // Span elements with title attributes
+      '[class*="clickable"]', // Elements with clickable in class name
+      '[class*="interactive"]', // Elements with interactive in class name
+      '[data-testid]', // Elements with test IDs (common in modern apps)
+      '[aria-label]', // Elements with ARIA labels
+      'li[role="menuitem"]', // Menu items
+      'div[role="tab"]', // Tab elements
+      '[role="checkbox"]', // Checkbox roles
+      '[role="option"]' // Option roles
     ];
     
     return Array.from(document.querySelectorAll(selectors.join(', ')))
       .filter(el => {
         const rect = el.getBoundingClientRect();
         const style = window.getComputedStyle(el);
-        return rect.width > 0 && rect.height > 0 && 
-               style.visibility !== 'hidden' && 
-               style.display !== 'none' &&
-               rect.top >= -50 && rect.left >= -50 &&
-               rect.bottom <= window.innerHeight + 50 && 
-               rect.right <= window.innerWidth + 50;
+        
+        // Basic visibility check
+        if (rect.width <= 0 || rect.height <= 0) return false;
+        if (style.visibility === 'hidden' || style.display === 'none') return false;
+        if (rect.top < -50 || rect.left < -50) return false;
+        if (rect.bottom > window.innerHeight + 50 || rect.right > window.innerWidth + 50) return false;
+        
+        // Check if element has interactive indicators
+        const hasInteractiveClass = /click|button|interactive|task|check|select|toggle|menu|tab/i.test(el.className);
+        const hasInteractiveAttribute = el.hasAttribute('title') || el.hasAttribute('aria-label') || el.hasAttribute('data-testid');
+        const hasInteractiveParent = el.closest('[onclick], [role="button"], button, a[href]');
+        const hasEventListeners = el.onclick || getComputedStyle(el).cursor === 'pointer';
+        
+        // Include if it matches our selectors or has interactive indicators
+        return hasInteractiveClass || hasInteractiveAttribute || hasInteractiveParent || hasEventListeners;
       })
       .sort((a, b) => {
         const rectA = a.getBoundingClientRect();
