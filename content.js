@@ -83,9 +83,24 @@
     @keyframes blink { 0%, 50% { opacity: 1; } 51%, 100% { opacity: 0; } }
   `;
   
-  const style = document.createElement('style');
-  style.textContent = css;
-  (document.head || document.documentElement).appendChild(style);
+  // Wait for document to be ready before injecting styles
+  function injectStyles() {
+    const style = document.createElement('style');
+    style.textContent = css;
+    const target = document.head || document.documentElement;
+    if (target) {
+      target.appendChild(style);
+    } else {
+      // Retry if document isn't ready
+      setTimeout(injectStyles, 50);
+    }
+  }
+  
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', injectStyles);
+  } else {
+    injectStyles();
+  }
 
   let isEnabled = true;
   let mode = 'normal'; // normal, insert, visual, find
@@ -279,6 +294,7 @@
     exitVisualMode();
     exitOmnibar();
     mode = 'normal';
+    showMessage('Normal mode');
   }
 
   // Navigation functions
@@ -345,6 +361,11 @@
   }
 
   function createFindDialog() {
+    if (!document.body) {
+      setTimeout(createFindDialog, 100);
+      return;
+    }
+    
     const dialog = document.createElement('div');
     dialog.id = 'vimium-find-dialog';
     dialog.style.cssText = `
@@ -383,7 +404,10 @@
 
   function handleFindMode(event) {
     if (event.key === 'Enter') {
-      exitFindMode();
+      // Exit find input mode but keep search active for n/N navigation
+      findMode = false;
+      removeFindDialog();
+      // Keep highlights and matches for n/N navigation
       event.preventDefault();
       return;
     }
@@ -428,16 +452,24 @@
     let node;
     while (node = walker.nextNode()) {
       const text = node.textContent;
+      if (!text || text.length === 0) continue;
+      
       const regex = new RegExp(findQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
       let match;
       
       while ((match = regex.exec(text)) !== null) {
-        findMatches.push({
-          node: node,
-          start: match.index,
-          end: match.index + match[0].length,
-          text: match[0]
-        });
+        const start = match.index;
+        const end = match.index + match[0].length;
+        
+        // Validate the match bounds
+        if (start >= 0 && end <= text.length && start < end) {
+          findMatches.push({
+            node: node,
+            start: start,
+            end: end,
+            text: match[0]
+          });
+        }
       }
     }
     
@@ -451,42 +483,83 @@
 
   function highlightMatches() {
     findMatches.forEach((match, index) => {
-      const span = document.createElement('span');
-      span.className = `vimium-find-highlight ${index === findIndex ? 'current' : ''}`;
-      span.style.cssText = `
-        background-color: ${index === findIndex ? '#ff9632' : '#ffff00'};
-        color: #000;
-        padding: 1px 2px;
-        border-radius: 2px;
-      `;
-      
-      const range = document.createRange();
-      range.setStart(match.node, match.start);
-      range.setEnd(match.node, match.end);
-      range.surroundContents(span);
+      try {
+        // Validate that the node still exists and has the expected text
+        if (!match.node || !match.node.parentNode || match.node.nodeType !== Node.TEXT_NODE) {
+          return;
+        }
+        
+        const nodeLength = match.node.textContent.length;
+        const start = Math.min(match.start, nodeLength);
+        const end = Math.min(match.end, nodeLength);
+        
+        // Skip if the range is invalid
+        if (start >= end || start >= nodeLength) {
+          return;
+        }
+        
+        const span = document.createElement('span');
+        span.className = `vimium-find-highlight ${index === findIndex ? 'current' : ''}`;
+        span.style.cssText = `
+          background-color: ${index === findIndex ? '#ff9632' : '#ffff00'};
+          color: #000;
+          padding: 1px 2px;
+          border-radius: 2px;
+        `;
+        
+        const range = document.createRange();
+        range.setStart(match.node, start);
+        range.setEnd(match.node, end);
+        range.surroundContents(span);
+      } catch (error) {
+        console.log('Vim Navigation: Error highlighting match:', error);
+        // Skip this match if we can't highlight it
+      }
     });
   }
 
   function clearHighlights() {
     document.querySelectorAll('.vimium-find-highlight').forEach(el => {
-      const parent = el.parentNode;
-      parent.replaceChild(document.createTextNode(el.textContent), el);
-      parent.normalize();
+      try {
+        const parent = el.parentNode;
+        if (parent) {
+          parent.replaceChild(document.createTextNode(el.textContent), el);
+          parent.normalize();
+        }
+      } catch (error) {
+        console.log('Vim Navigation: Error clearing highlight:', error);
+        // Try to remove the element if we can't replace it
+        try {
+          el.remove();
+        } catch (removeError) {
+          // Ignore if we can't remove it either
+        }
+      }
     });
   }
 
   function findNext() {
-    if (findMatches.length === 0) return;
+    if (findMatches.length === 0) {
+      showMessage('No search results');
+      return;
+    }
+    clearHighlights();
     findIndex = (findIndex + 1) % findMatches.length;
-    scrollToMatch(findIndex);
     highlightMatches();
+    scrollToMatch(findIndex);
+    showMessage(`${findIndex + 1} of ${findMatches.length}`);
   }
 
   function findPrevious() {
-    if (findMatches.length === 0) return;
+    if (findMatches.length === 0) {
+      showMessage('No search results');
+      return;
+    }
+    clearHighlights();
     findIndex = (findIndex - 1 + findMatches.length) % findMatches.length;
-    scrollToMatch(findIndex);
     highlightMatches();
+    scrollToMatch(findIndex);
+    showMessage(`${findIndex + 1} of ${findMatches.length}`);
   }
 
   function scrollToMatch(index) {
@@ -556,7 +629,11 @@
       line-height: 1;
     `;
     
-    document.body.appendChild(hintEl);
+    if (document.body) {
+      document.body.appendChild(hintEl);
+    } else {
+      document.documentElement.appendChild(hintEl);
+    }
     
     return {
       element: element,
@@ -645,7 +722,29 @@
   function enterVisualMode() {
     mode = 'visual';
     visualMode = true;
-    visualStart = window.getSelection().getRangeAt(0).cloneRange();
+    
+    try {
+      const selection = window.getSelection();
+      if (selection.rangeCount > 0) {
+        visualStart = selection.getRangeAt(0).cloneRange();
+      } else {
+        // Create a new range at the current cursor position
+        const range = document.createRange();
+        range.setStart(document.body, 0);
+        range.collapse(true);
+        visualStart = range;
+        selection.removeAllRanges();
+        selection.addRange(range);
+      }
+    } catch (error) {
+      console.log('Vim Navigation: Error entering visual mode:', error);
+      // Fallback: create a simple range
+      const range = document.createRange();
+      range.setStart(document.body, 0);
+      range.collapse(true);
+      visualStart = range;
+    }
+    
     showMessage('Visual mode');
   }
 
@@ -731,6 +830,12 @@
 
   // Utility functions
   function showMessage(text) {
+    // Wait for body to be available
+    if (!document.body) {
+      setTimeout(() => showMessage(text), 100);
+      return;
+    }
+    
     const existing = document.getElementById('vimium-message');
     if (existing) existing.remove();
     
