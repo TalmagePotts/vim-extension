@@ -116,6 +116,9 @@
   let visualStart = null;
   let marks = {};
   let omnibarActive = false;
+  let elementNavigationMode = false;
+  let currentElementIndex = 0;
+  let navigableElements = [];
 
   const keyMappings = {
     // Navigation
@@ -175,6 +178,7 @@
     
     // Advanced
     '?': () => showHelp(),
+    'c': () => enterElementNavigationMode(),
     '^': () => chrome.runtime.sendMessage({action: 'visitPreviousTab'}),
     'g0': () => chrome.runtime.sendMessage({action: 'firstTab'}),
     'g$': () => chrome.runtime.sendMessage({action: 'lastTab'}),
@@ -285,6 +289,11 @@
       return;
     }
 
+    if (elementNavigationMode) {
+      handleElementNavigation(event);
+      return;
+    }
+
     if (omnibarActive) {
       handleOmnibar(event);
       return;
@@ -388,6 +397,7 @@
     resetKeyState();
     exitFindMode();
     exitLinkHints();
+    exitElementNavigation();
     exitVisualMode();
     exitOmnibar();
     mode = 'normal';
@@ -761,20 +771,69 @@
       return;
     }
     
+    if (event.key === 'Enter') {
+      // Enter to click the first visible hint
+      const visibleHints = linkHints.filter(hint => hint.hintElement.style.display !== 'none');
+      if (visibleHints.length > 0) {
+        activateHint(visibleHints[0]);
+        exitLinkHints();
+      }
+      event.preventDefault();
+      return;
+    }
+    
     if (event.key.length === 1) {
       const key = event.key.toLowerCase();
+      let hasMatch = false;
+      let exactMatches = [];
+      let partialMatches = [];
       
       linkHints.forEach(hint => {
-        if (hint.hint.startsWith(hint.matched + key)) {
-          hint.matched += key;
+        const newSequence = hint.matched + key;
+        
+        if (hint.hint.startsWith(newSequence)) {
+          hint.matched = newSequence;
+          hint.hintElement.style.display = 'block';
+          hasMatch = true;
+          
           if (hint.matched === hint.hint) {
-            activateHint(hint);
-            exitLinkHints();
+            exactMatches.push(hint);
+            hint.hintElement.style.backgroundColor = '#00ff00'; // Green for exact match
+          } else {
+            partialMatches.push(hint);
+            hint.hintElement.style.backgroundColor = '#ff9632'; // Orange for partial match
           }
         } else {
           hint.hintElement.style.display = 'none';
         }
       });
+      
+      // Only auto-click if there's exactly one exact match and no partial matches
+      if (exactMatches.length === 1 && partialMatches.length === 0) {
+        setTimeout(() => {
+          activateHint(exactMatches[0]);
+          exitLinkHints();
+        }, 100); // Small delay to show the green highlight
+      } else if (!hasMatch) {
+        // If no partial matches, reset and try the new key as a fresh start
+        linkHints.forEach(hint => {
+          hint.matched = '';
+          if (hint.hint.startsWith(key)) {
+            hint.matched = key;
+            hint.hintElement.style.display = 'block';
+            hint.hintElement.style.backgroundColor = '#ff9632';
+          } else {
+            hint.hintElement.style.display = 'none';
+          }
+        });
+      }
+      
+      // Show status message
+      const totalVisible = linkHints.filter(hint => hint.hintElement.style.display !== 'none').length;
+      if (totalVisible > 0) {
+        const currentSequence = linkHints.find(hint => hint.matched.length > 0)?.matched || '';
+        showMessage(`Link hints: "${currentSequence}" (${totalVisible} matches) - Continue typing or press Enter`);
+      }
       
       event.preventDefault();
     }
@@ -784,26 +843,39 @@
     const element = hint.element;
     const action = hint.action;
     
-    switch (action) {
-      case 'current':
-        element.click();
-        break;
-      case 'newTab':
-        if (element.href) {
-          chrome.runtime.sendMessage({
-            action: 'openUrlInNewTab',
-            url: element.href
-          });
-        } else {
+    // Check for javascript: URLs which are blocked by CSP
+    if (element.href && element.href.startsWith('javascript:')) {
+      showMessage('Skipped javascript: link (blocked by security policy)');
+      return;
+    }
+    
+    try {
+      switch (action) {
+        case 'current':
           element.click();
-        }
-        break;
-      case 'copy':
-        if (element.href) {
-          navigator.clipboard.writeText(element.href);
-          showMessage('Link URL copied to clipboard');
-        }
-        break;
+          break;
+        case 'newTab':
+          if (element.href && !element.href.startsWith('javascript:')) {
+            chrome.runtime.sendMessage({
+              action: 'openUrlInNewTab',
+              url: element.href
+            });
+          } else {
+            element.click();
+          }
+          break;
+        case 'copy':
+          if (element.href && !element.href.startsWith('javascript:')) {
+            navigator.clipboard.writeText(element.href);
+            showMessage('Link URL copied to clipboard');
+          } else {
+            showMessage('Cannot copy javascript: link');
+          }
+          break;
+      }
+    } catch (error) {
+      console.log('Vim Navigation: Error activating hint:', error);
+      showMessage('Error activating element (security restriction)');
     }
   }
 
@@ -813,6 +885,255 @@
       hint.hintElement.remove();
     });
     linkHints = [];
+  }
+
+  // Element navigation mode functions
+  function enterElementNavigationMode() {
+    elementNavigationMode = true;
+    currentElementIndex = 0;
+    navigableElements = getNavigableElements();
+    
+    if (navigableElements.length === 0) {
+      showMessage('No navigable elements found');
+      elementNavigationMode = false;
+      return;
+    }
+    
+    highlightCurrentElement();
+    showMessage(`Element navigation mode (${navigableElements.length} elements) - j/k to navigate, Enter to click, Esc to exit`);
+  }
+
+  function exitElementNavigation() {
+    elementNavigationMode = false;
+    removeElementHighlight();
+    navigableElements = [];
+    currentElementIndex = 0;
+  }
+
+  function getNavigableElements() {
+    const selectors = [
+      'a[href]',
+      'button',
+      'input[type="button"]',
+      'input[type="submit"]',
+      'input[type="checkbox"]',
+      'input[type="radio"]',
+      'select',
+      'textarea',
+      'input[type="text"]',
+      'input[type="email"]',
+      'input[type="password"]',
+      'input[type="search"]',
+      '[onclick]',
+      '[role="button"]',
+      '[role="link"]',
+      '[role="menuitem"]',
+      '[tabindex]:not([tabindex="-1"])',
+      '[contenteditable="true"]'
+    ];
+    
+    return Array.from(document.querySelectorAll(selectors.join(', ')))
+      .filter(el => {
+        const rect = el.getBoundingClientRect();
+        const style = window.getComputedStyle(el);
+        return rect.width > 0 && rect.height > 0 && 
+               style.visibility !== 'hidden' && 
+               style.display !== 'none' &&
+               rect.top >= -50 && rect.left >= -50 &&
+               rect.bottom <= window.innerHeight + 50 && 
+               rect.right <= window.innerWidth + 50;
+      })
+      .sort((a, b) => {
+        const rectA = a.getBoundingClientRect();
+        const rectB = b.getBoundingClientRect();
+        
+        // Sort by vertical position first, then horizontal
+        if (Math.abs(rectA.top - rectB.top) > 10) {
+          return rectA.top - rectB.top;
+        }
+        return rectA.left - rectB.left;
+      });
+  }
+
+  function highlightCurrentElement() {
+    removeElementHighlight();
+    
+    if (currentElementIndex >= 0 && currentElementIndex < navigableElements.length) {
+      const element = navigableElements[currentElementIndex];
+      const rect = element.getBoundingClientRect();
+      
+      // Create highlight overlay
+      const highlight = document.createElement('div');
+      highlight.id = 'vimium-element-highlight';
+      highlight.style.cssText = `
+        position: fixed;
+        top: ${rect.top - 2}px;
+        left: ${rect.left - 2}px;
+        width: ${rect.width + 4}px;
+        height: ${rect.height + 4}px;
+        border: 3px solid #ff9632;
+        background: rgba(255, 150, 50, 0.1);
+        z-index: 10000;
+        pointer-events: none;
+        border-radius: 4px;
+        box-shadow: 0 0 10px rgba(255, 150, 50, 0.5);
+      `;
+      
+      document.body.appendChild(highlight);
+      
+      // Scroll element into view if needed
+      element.scrollIntoView({ 
+        behavior: 'smooth', 
+        block: 'center',
+        inline: 'center'
+      });
+    }
+  }
+
+  function removeElementHighlight() {
+    const existing = document.getElementById('vimium-element-highlight');
+    if (existing) existing.remove();
+  }
+
+  function handleElementNavigation(event) {
+    event.preventDefault();
+    event.stopPropagation();
+    
+    const key = event.key;
+    
+    if (key === 'Escape') {
+      exitElementNavigation();
+      return;
+    }
+    
+    if (key === 'Enter' || key === ' ') {
+      if (currentElementIndex >= 0 && currentElementIndex < navigableElements.length) {
+        const element = navigableElements[currentElementIndex];
+        activateElement(element);
+        exitElementNavigation();
+      }
+      return;
+    }
+    
+    const oldIndex = currentElementIndex;
+    
+    switch (key) {
+      case 'j':
+      case 'ArrowDown':
+        currentElementIndex = Math.min(currentElementIndex + 1, navigableElements.length - 1);
+        break;
+      case 'k':
+      case 'ArrowUp':
+        currentElementIndex = Math.max(currentElementIndex - 1, 0);
+        break;
+      case 'h':
+      case 'ArrowLeft':
+        // Find previous element in same row
+        currentElementIndex = findElementInDirection('left');
+        break;
+      case 'l':
+      case 'ArrowRight':
+        // Find next element in same row
+        currentElementIndex = findElementInDirection('right');
+        break;
+      case 'g':
+        currentElementIndex = 0;
+        break;
+      case 'G':
+        currentElementIndex = navigableElements.length - 1;
+        break;
+    }
+    
+    if (currentElementIndex !== oldIndex) {
+      highlightCurrentElement();
+      const element = navigableElements[currentElementIndex];
+      const elementInfo = getElementInfo(element);
+      showMessage(`${currentElementIndex + 1}/${navigableElements.length}: ${elementInfo}`);
+    }
+  }
+
+  function findElementInDirection(direction) {
+    if (navigableElements.length === 0) return currentElementIndex;
+    
+    const currentElement = navigableElements[currentElementIndex];
+    const currentRect = currentElement.getBoundingClientRect();
+    const currentY = currentRect.top + currentRect.height / 2;
+    
+    let bestIndex = currentElementIndex;
+    let bestDistance = Infinity;
+    
+    navigableElements.forEach((element, index) => {
+      if (index === currentElementIndex) return;
+      
+      const rect = element.getBoundingClientRect();
+      const elementY = rect.top + rect.height / 2;
+      
+      // Check if element is roughly in the same row (within 30px vertically)
+      if (Math.abs(elementY - currentY) > 30) return;
+      
+      const isInCorrectDirection = direction === 'right' 
+        ? rect.left > currentRect.right 
+        : rect.right < currentRect.left;
+      
+      if (isInCorrectDirection) {
+        const distance = direction === 'right' 
+          ? rect.left - currentRect.right 
+          : currentRect.left - rect.right;
+        
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          bestIndex = index;
+        }
+      }
+    });
+    
+    return bestIndex;
+  }
+
+  function activateElement(element) {
+    const tagName = element.tagName.toLowerCase();
+    
+    if (tagName === 'input' || tagName === 'textarea' || element.contentEditable === 'true') {
+      // Focus input elements
+      element.focus();
+      if (element.select) element.select();
+      showMessage('Focused input element');
+    } else {
+      // Check for javascript: URLs which are blocked by CSP
+      if (element.href && element.href.startsWith('javascript:')) {
+        showMessage('Skipped javascript: link (blocked by security policy)');
+        return;
+      }
+      
+      try {
+        // Click other elements
+        element.click();
+        showMessage('Clicked element');
+      } catch (error) {
+        console.log('Vim Navigation: Error clicking element:', error);
+        showMessage('Error clicking element (security restriction)');
+      }
+    }
+  }
+
+  function getElementInfo(element) {
+    const tagName = element.tagName.toLowerCase();
+    let info = tagName;
+    
+    if (element.textContent) {
+      const text = element.textContent.trim().substring(0, 30);
+      if (text) info += `: "${text}"`;
+    }
+    
+    if (element.href) {
+      info += ` → ${element.href.substring(0, 40)}`;
+    }
+    
+    if (element.title) {
+      info += ` (${element.title})`;
+    }
+    
+    return info;
   }
 
   // Visual mode functions
