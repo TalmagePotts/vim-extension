@@ -136,8 +136,8 @@
     'L': () => window.history.forward(),
     
     // Link hints
-    'f': () => activateLinkHints('current'),
-    'F': () => activateLinkHints('newTab'),
+    'f': () => activateLinkHints('current', false), // Basic detection
+    'F': () => activateLinkHints('current', true),  // Enhanced detection
     
     // Page actions
     'r': () => location.reload(),
@@ -172,6 +172,10 @@
     'gi': () => focusInput(),
     'gf': () => focusFrame(),
     
+    // Link hints for new tab
+    'sf': () => activateLinkHints('newTab', false), // Basic detection, new tab
+    'sF': () => activateLinkHints('newTab', true),  // Enhanced detection, new tab
+    
     // Marks
     'm': (key) => setMark(key),
     "'": (key) => jumpToMark(key),
@@ -185,7 +189,8 @@
     '<<': () => chrome.runtime.sendMessage({action: 'moveTabLeft'}),
     '>>': () => chrome.runtime.sendMessage({action: 'moveTabRight'}),
     'yt': () => chrome.runtime.sendMessage({action: 'duplicateTab'}),
-    'yf': () => activateLinkHints('copy'),
+    'yf': () => activateLinkHints('copy', false), // Copy link (basic detection)
+    'yF': () => activateLinkHints('copy', true),  // Copy link (enhanced detection)
     'p': () => openClipboard('current'),
     'P': () => openClipboard('newTab'),
     'gE': () => editUrl(),
@@ -681,28 +686,33 @@
   }
 
   // Link hints functions
-  function activateLinkHints(action = 'current') {
+  function activateLinkHints(action = 'current', useEnhancedDetection = false) {
     linkHintsMode = true;
     linkHints = [];
     
-    const elements = getClickableElements();
+    const elements = getClickableElements(useEnhancedDetection);
     elements.forEach((el, index) => {
       const hint = createLinkHint(el, index, action);
       linkHints.push(hint);
     });
   }
 
-  function getClickableElements() {
-    const selectors = [
+  function getClickableElements(useEnhancedDetection = false) {
+    const isCanvasSite = window.location.hostname.includes('instructure.com');
+    
+    const basicSelectors = [
       'a[href]',
       'button',
       'input[type="button"]',
       'input[type="submit"]',
       '[onclick]',
       '[role="button"]',
-      '[tabindex]:not([tabindex="-1"])',
-      // Canvas-specific and interactive elements
-      '[title]', // Elements with title attributes (like Canvas tasks)
+      '[tabindex]:not([tabindex="-1"])'
+    ];
+    
+    const enhancedSelectors = [
+      // Enhanced detection elements for any site when requested
+      '[title]', // Elements with title attributes
       'svg[class*="check"]', // SVG elements with check in class name
       'svg[class*="button"]', // SVG elements with button in class name
       'div[class*="button"]', // Div elements with button in class name
@@ -718,6 +728,10 @@
       '[role="option"]' // Option roles
     ];
     
+    // Use enhanced detection if explicitly requested OR if on Canvas site
+    const useEnhanced = useEnhancedDetection || isCanvasSite;
+    const selectors = useEnhanced ? [...basicSelectors, ...enhancedSelectors] : basicSelectors;
+    
     return Array.from(document.querySelectorAll(selectors.join(', ')))
       .filter(el => {
         const rect = el.getBoundingClientRect();
@@ -727,14 +741,18 @@
         if (rect.top < -50 || rect.left < -50) return false;
         if (rect.bottom > window.innerHeight + 50 || rect.right > window.innerWidth + 50) return false;
         
-        // Check if element has interactive indicators
-        const hasInteractiveClass = /click|button|interactive|task|check|select|toggle|menu|tab/i.test(el.className);
-        const hasInteractiveAttribute = el.hasAttribute('title') || el.hasAttribute('aria-label') || el.hasAttribute('data-testid');
-        const hasInteractiveParent = el.closest('[onclick], [role="button"], button, a[href]');
-        const hasEventListeners = el.onclick || getComputedStyle(el).cursor === 'pointer';
-        
-        // Include if it matches our selectors or has interactive indicators
-        return hasInteractiveClass || hasInteractiveAttribute || hasInteractiveParent || hasEventListeners;
+        // Use enhanced filtering if enhanced detection is enabled
+        if (useEnhanced) {
+          const hasInteractiveClass = /click|button|interactive|task|check|select|toggle|menu|tab/i.test(el.className);
+          const hasInteractiveAttribute = el.hasAttribute('title') || el.hasAttribute('aria-label') || el.hasAttribute('data-testid');
+          const hasInteractiveParent = el.closest('[onclick], [role="button"], button, a[href]');
+          const hasEventListeners = el.onclick || getComputedStyle(el).cursor === 'pointer';
+          
+          return hasInteractiveClass || hasInteractiveAttribute || hasInteractiveParent || hasEventListeners;
+        } else {
+          // Basic detection - trust the selectors
+          return true;
+        }
       });
   }
 
@@ -809,55 +827,58 @@
     
     if (event.key.length === 1) {
       const key = event.key.toLowerCase();
-      let hasMatch = false;
+      
+      // Get the current sequence we're building
+      const currentSequence = linkHints.find(hint => hint.matched.length > 0)?.matched || '';
+      const newSequence = currentSequence + key;
+      
       let exactMatches = [];
       let partialMatches = [];
+      let hasAnyMatch = false;
       
+      // First, check if the new sequence would match anything
       linkHints.forEach(hint => {
-        const newSequence = hint.matched + key;
-        
         if (hint.hint.startsWith(newSequence)) {
-          hint.matched = newSequence;
-          hint.hintElement.style.display = 'block';
-          hasMatch = true;
-          
-          if (hint.matched === hint.hint) {
+          hasAnyMatch = true;
+          if (hint.hint === newSequence) {
             exactMatches.push(hint);
-            hint.hintElement.style.backgroundColor = '#00ff00'; // Green for exact match
           } else {
             partialMatches.push(hint);
-            hint.hintElement.style.backgroundColor = '#ff9632'; // Orange for partial match
           }
-        } else {
-          hint.hintElement.style.display = 'none';
         }
       });
       
-      // Only auto-click if there's exactly one exact match and no partial matches
-      if (exactMatches.length === 1 && partialMatches.length === 0) {
-        setTimeout(() => {
-          activateHint(exactMatches[0]);
-          exitLinkHints();
-        }, 100); // Small delay to show the green highlight
-      } else if (!hasMatch) {
-        // If no partial matches, reset and try the new key as a fresh start
+      if (hasAnyMatch) {
+        // Update the display only if we have matches
         linkHints.forEach(hint => {
-          hint.matched = '';
-          if (hint.hint.startsWith(key)) {
-            hint.matched = key;
+          if (hint.hint.startsWith(newSequence)) {
+            hint.matched = newSequence;
             hint.hintElement.style.display = 'block';
-            hint.hintElement.style.backgroundColor = '#ff9632';
+            
+            if (hint.hint === newSequence) {
+              hint.hintElement.style.backgroundColor = '#00ff00'; // Green for exact match
+            } else {
+              hint.hintElement.style.backgroundColor = '#ff9632'; // Orange for partial match
+            }
           } else {
             hint.hintElement.style.display = 'none';
           }
         });
-      }
-      
-      // Show status message
-      const totalVisible = linkHints.filter(hint => hint.hintElement.style.display !== 'none').length;
-      if (totalVisible > 0) {
-        const currentSequence = linkHints.find(hint => hint.matched.length > 0)?.matched || '';
-        showMessage(`Link hints: "${currentSequence}" (${totalVisible} matches) - Continue typing or press Enter`);
+        
+        // Auto-click logic: only if there's exactly one exact match and no partial matches
+        if (exactMatches.length === 1 && partialMatches.length === 0) {
+          setTimeout(() => {
+            activateHint(exactMatches[0]);
+            exitLinkHints();
+          }, 100); // Small delay to show the green highlight
+        } else {
+          // Show status message for partial matches
+          const totalVisible = partialMatches.length + exactMatches.length;
+          showMessage(`Link hints: "${newSequence}" (${totalVisible} matches) - Continue typing or press Enter`);
+        }
+      } else {
+        // No matches for the new sequence - keep the previous state
+        showMessage(`No hints match "${newSequence}" - sequence remains "${currentSequence}"`);
       }
       
       event.preventDefault();
@@ -936,7 +957,9 @@
   }
 
   function getNavigableElements() {
-    const selectors = [
+    const isCanvasSite = window.location.hostname.includes('instructure.com');
+    
+    const basicSelectors = [
       'a[href]',
       'button',
       'input[type="button"]',
@@ -954,8 +977,11 @@
       '[role="link"]',
       '[role="menuitem"]',
       '[tabindex]:not([tabindex="-1"])',
-      '[contenteditable="true"]',
-      // Canvas-specific and interactive elements
+      '[contenteditable="true"]'
+    ];
+    
+    const canvasSelectors = [
+      // Canvas-specific and interactive elements (only on instructure.com)
       '[title]', // Elements with title attributes (like Canvas tasks)
       'svg[class*="check"]', // SVG elements with check in class name
       'svg[class*="button"]', // SVG elements with button in class name
@@ -972,6 +998,8 @@
       '[role="option"]' // Option roles
     ];
     
+    const selectors = isCanvasSite ? [...basicSelectors, ...canvasSelectors] : basicSelectors;
+    
     return Array.from(document.querySelectorAll(selectors.join(', ')))
       .filter(el => {
         const rect = el.getBoundingClientRect();
@@ -983,14 +1011,18 @@
         if (rect.top < -50 || rect.left < -50) return false;
         if (rect.bottom > window.innerHeight + 50 || rect.right > window.innerWidth + 50) return false;
         
-        // Check if element has interactive indicators
-        const hasInteractiveClass = /click|button|interactive|task|check|select|toggle|menu|tab/i.test(el.className);
-        const hasInteractiveAttribute = el.hasAttribute('title') || el.hasAttribute('aria-label') || el.hasAttribute('data-testid');
-        const hasInteractiveParent = el.closest('[onclick], [role="button"], button, a[href]');
-        const hasEventListeners = el.onclick || getComputedStyle(el).cursor === 'pointer';
-        
-        // Include if it matches our selectors or has interactive indicators
-        return hasInteractiveClass || hasInteractiveAttribute || hasInteractiveParent || hasEventListeners;
+        // For Canvas sites, use enhanced detection
+        if (isCanvasSite) {
+          const hasInteractiveClass = /click|button|interactive|task|check|select|toggle|menu|tab/i.test(el.className);
+          const hasInteractiveAttribute = el.hasAttribute('title') || el.hasAttribute('aria-label') || el.hasAttribute('data-testid');
+          const hasInteractiveParent = el.closest('[onclick], [role="button"], button, a[href]');
+          const hasEventListeners = el.onclick || getComputedStyle(el).cursor === 'pointer';
+          
+          return hasInteractiveClass || hasInteractiveAttribute || hasInteractiveParent || hasEventListeners;
+        } else {
+          // For non-Canvas sites, use basic detection only
+          return true; // Basic selectors are already filtered by the selectors list
+        }
       })
       .sort((a, b) => {
         const rectA = a.getBoundingClientRect();
