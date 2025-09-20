@@ -426,6 +426,26 @@
   }
 
   // Navigation functions
+  function getOptimalScrollDistance() {
+    // Get the computed line height of body or main content
+    const body = document.body || document.documentElement;
+    const computedStyle = window.getComputedStyle(body);
+    const fontSize = parseFloat(computedStyle.fontSize) || 16;
+    const lineHeight = computedStyle.lineHeight;
+    
+    let lineHeightPx;
+    if (lineHeight === 'normal') {
+      lineHeightPx = fontSize * 1.2; // Browser default
+    } else if (lineHeight.endsWith('px')) {
+      lineHeightPx = parseFloat(lineHeight);
+    } else {
+      lineHeightPx = fontSize * parseFloat(lineHeight);
+    }
+    
+    // Return 1-2 lines worth of scrolling (closer to native macOS)
+    return Math.max(20, Math.min(40, lineHeightPx * 1.5));
+  }
+
   function scrollBy(x, y) {
     window.scrollBy({
       left: x,
@@ -435,20 +455,21 @@
   }
 
   function executeScrollCommand(command, repeatCount) {
+    const scrollDistance = getOptimalScrollDistance();
     let deltaX = 0, deltaY = 0;
     
     switch(command) {
       case 'j':
-        deltaY = 60 * repeatCount;
+        deltaY = scrollDistance * repeatCount;
         break;
       case 'k':
-        deltaY = -60 * repeatCount;
+        deltaY = -scrollDistance * repeatCount;
         break;
       case 'h':
-        deltaX = -60 * repeatCount;
+        deltaX = -scrollDistance * repeatCount;
         break;
       case 'l':
-        deltaX = 60 * repeatCount;
+        deltaX = scrollDistance * repeatCount;
         break;
       case 'd':
         deltaY = (window.innerHeight / 2) * repeatCount;
