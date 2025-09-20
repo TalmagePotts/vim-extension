@@ -381,8 +381,13 @@
     console.log('Vim Navigation: Executing command:', sequence, 'with count:', count, 'repeatCount:', repeatCount);
     
     if (keyMappings[sequence]) {
-      for (let i = 0; i < repeatCount; i++) {
-        keyMappings[sequence]();
+      // Special handling for scroll commands to make smooth scrolling work with counts
+      if (['j', 'k', 'h', 'l', 'd', 'u'].includes(sequence)) {
+        executeScrollCommand(sequence, repeatCount);
+      } else {
+        for (let i = 0; i < repeatCount; i++) {
+          keyMappings[sequence]();
+        }
       }
       return true;
     }
@@ -425,6 +430,38 @@
     window.scrollBy({
       left: x,
       top: y,
+      behavior: 'smooth'
+    });
+  }
+
+  function executeScrollCommand(command, repeatCount) {
+    let deltaX = 0, deltaY = 0;
+    
+    switch(command) {
+      case 'j':
+        deltaY = 60 * repeatCount;
+        break;
+      case 'k':
+        deltaY = -60 * repeatCount;
+        break;
+      case 'h':
+        deltaX = -60 * repeatCount;
+        break;
+      case 'l':
+        deltaX = 60 * repeatCount;
+        break;
+      case 'd':
+        deltaY = (window.innerHeight / 2) * repeatCount;
+        break;
+      case 'u':
+        deltaY = -(window.innerHeight / 2) * repeatCount;
+        break;
+    }
+    
+    // Use accumulated scrolling for smooth animation
+    window.scrollBy({
+      left: deltaX,
+      top: deltaY,
       behavior: 'smooth'
     });
   }
