@@ -345,8 +345,18 @@
       return;
     }
 
-    if (key >= '0' && key <= '9' && keySequence === '') {
+    // Handle count digits (but not if we're building a command sequence)
+    // Skip '0' as the first digit since it doesn't make sense as a count
+    if (key >= '1' && key <= '9' && keySequence === '' && count === '') {
       count += key;
+      showMessage(`Count: ${count}`);
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    } else if (key >= '0' && key <= '9' && keySequence === '' && count !== '') {
+      // Allow subsequent digits including 0
+      count += key;
+      showMessage(`Count: ${count}`);
       event.preventDefault();
       event.stopPropagation();
       return;
@@ -368,6 +378,7 @@
 
   function executeCommand(sequence) {
     const repeatCount = parseInt(count) || 1;
+    console.log('Vim Navigation: Executing command:', sequence, 'with count:', count, 'repeatCount:', repeatCount);
     
     if (keyMappings[sequence]) {
       for (let i = 0; i < repeatCount; i++) {
@@ -421,14 +432,14 @@
   function scrollToTop() {
     window.scrollTo({
       top: 0,
-      behavior: 'smooth'
+      behavior: 'instant'
     });
   }
 
   function scrollToBottom() {
     window.scrollTo({
       top: document.body.scrollHeight,
-      behavior: 'smooth'
+      behavior: 'instant'
     });
   }
 
