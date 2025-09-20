@@ -197,10 +197,34 @@
 
   function isInputElement(element) {
     if (!element) return false;
+    
     const tagName = element.tagName.toLowerCase();
     const inputTypes = ['input', 'textarea', 'select'];
-    if (inputTypes.includes(tagName)) return true;
+    
+    // Check for explicit input elements
+    if (inputTypes.includes(tagName)) {
+      // For input elements, check if they're actually text inputs
+      if (tagName === 'input') {
+        const type = element.type.toLowerCase();
+        const textInputTypes = ['text', 'email', 'password', 'search', 'url', 'tel'];
+        return textInputTypes.includes(type);
+      }
+      return true;
+    }
+    
+    // Check for contentEditable
     if (element.contentEditable === 'true') return true;
+    
+    // Check for role-based inputs
+    const role = element.getAttribute('role');
+    if (role === 'textbox' || role === 'searchbox') return true;
+    
+    // Check for common SPA input patterns
+    const classList = element.classList.toString().toLowerCase();
+    if (classList.includes('input') || classList.includes('editor') || classList.includes('textbox')) {
+      return true;
+    }
+    
     return false;
   }
 
@@ -213,7 +237,13 @@
   }
 
   function handleKeydown(event) {
-    if (shouldIgnoreKey(event)) return;
+    // Debug logging
+    if (shouldIgnoreKey(event)) {
+      console.log('Vim Navigation: Key ignored:', event.key, 'Target:', event.target.tagName, 'ContentEditable:', event.target.contentEditable, 'Mode:', mode);
+      return;
+    }
+    
+    console.log('Vim Navigation: Key pressed:', event.key, 'Mode:', mode, 'Enabled:', isEnabled);
 
     if (findMode) {
       handleFindMode(event);
@@ -232,14 +262,27 @@
 
     const key = event.key;
     
+    // Handle manual activation shortcut
+    if (event.ctrlKey && event.shiftKey && key === 'V') {
+      isEnabled = true;
+      mode = 'normal';
+      showMessage('Vim navigation force activated');
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    
     if (key === 'Escape') {
       resetState();
+      event.preventDefault();
+      event.stopPropagation();
       return;
     }
 
     if (key >= '0' && key <= '9' && keySequence === '') {
       count += key;
       event.preventDefault();
+      event.stopPropagation();
       return;
     }
 
@@ -248,10 +291,12 @@
     if (executeCommand(keySequence)) {
       resetKeyState();
       event.preventDefault();
+      event.stopPropagation();
     } else if (!hasPartialMatch(keySequence)) {
       resetKeyState();
     } else {
       event.preventDefault();
+      event.stopPropagation();
     }
   }
 
@@ -403,32 +448,32 @@
   }
 
   function handleFindMode(event) {
+    // Prevent duplicate handling
+    event.preventDefault();
+    event.stopPropagation();
+    
     if (event.key === 'Enter') {
       // Exit find input mode but keep search active for n/N navigation
       findMode = false;
       removeFindDialog();
       // Keep highlights and matches for n/N navigation
-      event.preventDefault();
       return;
     }
     
     if (event.key === 'Escape') {
       exitFindMode();
-      event.preventDefault();
       return;
     }
     
     if (event.key === 'Backspace') {
       findQuery = findQuery.slice(0, -1);
       performFind();
-      event.preventDefault();
       return;
     }
     
-    if (event.key.length === 1) {
+    if (event.key.length === 1 && !event.ctrlKey && !event.altKey && !event.metaKey) {
       findQuery += event.key;
       performFind();
-      event.preventDefault();
     }
   }
 
@@ -941,13 +986,15 @@
     }
   }
 
-  // Initialize
+  // Initialize with single event listener (no duplicates)
   document.addEventListener('keydown', handleKeydown, true);
+  
+  // Capture keyup events
   document.addEventListener('keyup', (event) => {
     if (event.key === 'Escape') {
       resetState();
     }
-  });
+  }, true);
 
   // Listen for messages from background script
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -959,20 +1006,70 @@
       case 'focusInput':
         focusInput();
         break;
+      case 'forceActivate':
+        // Force activate on problematic sites
+        isEnabled = true;
+        mode = 'normal';
+        showMessage('Vim navigation force activated');
+        break;
     }
   });
+  
+  // Manual activation for problematic sites is now handled in main handleKeydown function
 
-  console.log('Vim Navigation Extension: Content script loaded');
+  // Early exit for non-main frames and unwanted domains
+  if (window !== window.top) {
+    console.log('Vim Navigation: Skipping iframe/frame');
+    return;
+  }
+  
+  const hostname = window.location.hostname;
+  
+  // Skip common tracking/CDN domains
+  const skipDomains = [
+    'googleapis.com', 'googletagmanager.com', 'google-analytics.com',
+    'doubleclick.net', 'googlesyndication.com', 'stripe.com', 'stripe.network',
+    'merge.dev', 'amazon-adsystem.com', 'amazonaws.com', 'cloudfront.net',
+    'jsdelivr.net', 'unpkg.com', 'cdnjs.cloudflare.com'
+  ];
+  
+  if (skipDomains.some(domain => hostname.includes(domain))) {
+    console.log('Vim Navigation: Skipping tracking/CDN domain:', hostname);
+    return;
+  }
+  
+  // Only run on actual websites with content
+  if (!document.body && document.readyState === 'complete') {
+    console.log('Vim Navigation: No body element, skipping');
+    return;
+  }
+  
+  console.log('Vim Navigation Extension: Content script loaded on:', hostname);
   console.log('Document ready state:', document.readyState);
   console.log('Extension enabled:', isEnabled);
   console.log('Current mode:', mode);
+  
+  // Site-specific fixes
+  if (hostname.includes('perplexity.ai')) {
+    console.log('Vim Navigation: Applying Perplexity.ai specific fixes');
+    // Perplexity has aggressive keyboard handling, so we need to be more aggressive
+    setTimeout(() => {
+      // Override their keyboard handlers after page loads
+      document.querySelectorAll('*').forEach(el => {
+        if (el.onkeydown) {
+          el.onkeydown = null;
+        }
+      });
+    }, 2000);
+  }
+  
+  if (hostname.includes('chatgpt.com') || hostname.includes('chat.openai.com')) {
+    console.log('Vim Navigation: Applying ChatGPT specific fixes');
+  }
+  
   showMessage('Vim navigation loaded');
   
-  // Debug: Log when keys are pressed
-  document.addEventListener('keydown', (e) => {
-    if (!shouldIgnoreKey(e)) {
-      console.log('Vim Navigation: Key pressed:', e.key, 'Mode:', mode, 'Enabled:', isEnabled);
-    }
-  }, true);
+  // Debug: Log when keys are pressed (using the same handler, not duplicate)
+  // Removed duplicate listener - debugging is now in handleKeydown function
 
 })();

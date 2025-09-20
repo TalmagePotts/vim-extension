@@ -20,8 +20,30 @@
     {
       "matches": ["http://*/*", "https://*/*"],
       "js": ["content.js"],
-      "run_at": "document_start",
-      "all_frames": true
+      "run_at": "document_idle",
+      "all_frames": false,
+      "exclude_matches": [
+        "*://*.googleapis.com/*",
+        "*://*.googletagmanager.com/*",
+        "*://*.google-analytics.com/*",
+        "*://*.doubleclick.net/*",
+        "*://*.googlesyndication.com/*",
+        "*://*.facebook.com/tr/*",
+        "*://*.twitter.com/i/*",
+        "*://*.linkedin.com/px/*",
+        "*://*.stripe.com/*",
+        "*://*.stripe.network/*",
+        "*://*.paypal.com/tagmanager/*",
+        "*://js.stripe.com/*",
+        "*://m.stripe.network/*",
+        "*://*.merge.dev/*",
+        "*://*.amazon-adsystem.com/*",
+        "*://*.amazonaws.com/*",
+        "*://*.cloudfront.net/*",
+        "*://*.jsdelivr.net/*",
+        "*://*.unpkg.com/*",
+        "*://*.cdnjs.cloudflare.com/*"
+      ]
     }
   ],
   "background": {
