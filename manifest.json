@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "Vim Navigation Extension",
+  "version": "1.0.0",
+  "description": "Invisible Vim-style keyboard navigation for Chrome",
+  "permissions": [
+    "tabs",
+    "activeTab",
+    "scripting",
+    "storage",
+    "history",
+    "bookmarks",
+    "sessions"
+  ],
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_start",
+      "all_frames": true
+    }
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "web_accessible_resources": [
+    {
+      "resources": ["help.html"],
+      "matches": ["http://*/*", "https://*/*"]
+    }
+  ]
+}

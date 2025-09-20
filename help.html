@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Vim Navigation Extension - Help</title>
+    <style>
+        body {
+            font-family: monospace;
+            background: #1a1a1a;
+            color: #fff;
+            margin: 0;
+            padding: 20px;
+            line-height: 1.6;
+        }
+        
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+        }
+        
+        h1 {
+            color: #ff9632;
+            border-bottom: 2px solid #ff9632;
+            padding-bottom: 10px;
+        }
+        
+        h2 {
+            color: #ff9632;
+            margin-top: 30px;
+        }
+        
+        .command-group {
+            margin-bottom: 25px;
+        }
+        
+        .command {
+            display: flex;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+        
+        .key {
+            background: #333;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-weight: bold;
+            min-width: 60px;
+            margin-right: 15px;
+            text-align: center;
+        }
+        
+        .description {
+            flex: 1;
+        }
+        
+        .note {
+            background: #2a2a2a;
+            padding: 15px;
+            border-left: 4px solid #ff9632;
+            margin: 20px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Vim Navigation Extension - Command Reference</h1>
+        
+        <div class="note">
+            This extension provides Vim-style keyboard navigation for web pages. Press <strong>Escape</strong> to return to normal mode from any other mode.
+        </div>
+
+        <div class="command-group">
+            <h2>Navigation</h2>
+            <div class="command">
+                <span class="key">j</span>
+                <span class="description">Scroll down</span>
+            </div>
+            <div class="command">
+                <span class="key">k</span>
+                <span class="description">Scroll up</span>
+            </div>
+            <div class="command">
+                <span class="key">h</span>
+                <span class="description">Scroll left</span>
+            </div>
+            <div class="command">
+                <span class="key">l</span>
+                <span class="description">Scroll right</span>
+            </div>
+            <div class="command">
+                <span class="key">gg</span>
+                <span class="description">Scroll to top of page</span>
+            </div>
+            <div class="command">
+                <span class="key">G</span>
+                <span class="description">Scroll to bottom of page</span>
+            </div>
+            <div class="command">
+                <span class="key">d</span>
+                <span class="description">Scroll half page down</span>
+            </div>
+            <div class="command">
+                <span class="key">u</span>
+                <span class="description">Scroll half page up</span>
+            </div>
+        </div>
+
+        <div class="command-group">
+            <h2>Link Hints</h2>
+            <div class="command">
+                <span class="key">f</span>
+                <span class="description">Open link in current tab</span>
+            </div>
+            <div class="command">
+                <span class="key">F</span>
+                <span class="description">Open link in new tab</span>
+            </div>
+            <div class="command">
+                <span class="key">yf</span>
+                <span class="description">Copy link URL to clipboard</span>
+            </div>
+        </div>
+
+        <div class="command-group">
+            <h2>Find</h2>
+            <div class="command">
+                <span class="key">/</span>
+                <span class="description">Enter find mode</span>
+            </div>
+            <div class="command">
+                <span class="key">n</span>
+                <span class="description">Next find match</span>
+            </div>
+            <div class="command">
+                <span class="key">N</span>
+                <span class="description">Previous find match</span>
+            </div>
+        </div>
+
+        <div class="command-group">
+            <h2>Tab Management</h2>
+            <div class="command">
+                <span class="key">t</span>
+                <span class="description">Create new tab</span>
+            </div>
+            <div class="command">
+                <span class="key">x</span>
+                <span class="description">Close current tab</span>
+            </div>
+            <div class="command">
+                <span class="key">X</span>
+                <span class="description">Restore closed tab</span>
+            </div>
+            <div class="command">
+                <span class="key">J</span>
+                <span class="description">Go to previous tab</span>
+            </div>
+            <div class="command">
+                <span class="key">K</span>
+                <span class="description">Go to next tab</span>
+            </div>
+            <div class="command">
+                <span class="key">^</span>
+                <span class="description">Go to previously visited tab</span>
+            </div>
+            <div class="command">
+                <span class="key">g0</span>
+                <span class="description">Go to first tab</span>
+            </div>
+            <div class="command">
+                <span class="key">g$</span>
+                <span class="description">Go to last tab</span>
+            </div>
+            <div class="command">
+                <span class="key">yt</span>
+                <span class="description">Duplicate current tab</span>
+            </div>
+            <div class="command">
+                <span class="key">T</span>
+                <span class="description">Search and switch to tab</span>
+            </div>
+        </div>
+
+        <div class="command-group">
+            <h2>History & Navigation</h2>
+            <div class="command">
+                <span class="key">H</span>
+                <span class="description">Go back in history</span>
+            </div>
+            <div class="command">
+                <span class="key">L</span>
+                <span class="description">Go forward in history</span>
+            </div>
+            <div class="command">
+                <span class="key">gu</span>
+                <span class="description">Go up one level in URL</span>
+            </div>
+            <div class="command">
+                <span class="key">gU</span>
+                <span class="description">Go to root of current site</span>
+            </div>
+            <div class="command">
+                <span class="key">]]</span>
+                <span class="description">Follow "next" link</span>
+            </div>
+            <div class="command">
+                <span class="key">[[</span>
+                <span class="description">Follow "previous" link</span>
+            </div>
+        </div>
+
+        <div class="command-group">
+            <h2>Page Actions</h2>
+            <div class="command">
+                <span class="key">r</span>
+                <span class="description">Reload page</span>
+            </div>
+            <div class="command">
+                <span class="key">yy</span>
+                <span class="description">Copy current URL</span>
+            </div>
+            <div class="command">
+                <span class="key">p</span>
+                <span class="description">Open clipboard URL in current tab</span>
+            </div>
+            <div class="command">
+                <span class="key">P</span>
+                <span class="description">Open clipboard URL in new tab</span>
+            </div>
+            <div class="command">
+                <span class="key">gs</span>
+                <span class="description">View page source</span>
+            </div>
+            <div class="command">
+                <span class="key">gE</span>
+                <span class="description">Edit current URL</span>
+            </div>
+        </div>
+
+        <div class="command-group">
+            <h2>Omnibar</h2>
+            <div class="command">
+                <span class="key">o</span>
+                <span class="description">Open URL/bookmark/history in current tab</span>
+            </div>
+            <div class="command">
+                <span class="key">O</span>
+                <span class="description">Open URL/bookmark/history in new tab</span>
+            </div>
+            <div class="command">
+                <span class="key">b</span>
+                <span class="description">Search bookmarks in current tab</span>
+            </div>
+            <div class="command">
+                <span class="key">B</span>
+                <span class="description">Search bookmarks in new tab</span>
+            </div>
+        </div>
+
+        <div class="command-group">
+            <h2>Modes</h2>
+            <div class="command">
+                <span class="key">i</span>
+                <span class="description">Enter insert mode</span>
+            </div>
+            <div class="command">
+                <span class="key">v</span>
+                <span class="description">Enter visual mode</span>
+            </div>
+            <div class="command">
+                <span class="key">V</span>
+                <span class="description">Enter visual line mode</span>
+            </div>
+            <div class="command">
+                <span class="key">gi</span>
+                <span class="description">Focus first text input</span>
+            </div>
+        </div>
+
+        <div class="command-group">
+            <h2>Marks</h2>
+            <div class="command">
+                <span class="key">m{a-z}</span>
+                <span class="description">Set local mark</span>
+            </div>
+            <div class="command">
+                <span class="key">'{a-z}</span>
+                <span class="description">Jump to local mark</span>
+            </div>
+        </div>
+
+        <div class="command-group">
+            <h2>Zoom</h2>
+            <div class="command">
+                <span class="key">+</span>
+                <span class="description">Zoom in</span>
+            </div>
+            <div class="command">
+                <span class="key">-</span>
+                <span class="description">Zoom out</span>
+            </div>
+            <div class="command">
+                <span class="key">z0</span>
+                <span class="description">Reset zoom</span>
+            </div>
+        </div>
+
+        <div class="command-group">
+            <h2>Misc</h2>
+            <div class="command">
+                <span class="key">?</span>
+                <span class="description">Show this help</span>
+            </div>
+            <div class="command">
+                <span class="key">Escape</span>
+                <span class="description">Return to normal mode</span>
+            </div>
+        </div>
+
+        <div class="note">
+            <strong>Count prefixes:</strong> Most commands accept count prefixes. For example, <code>5j</code> scrolls down 5 times, <code>3t</code> opens 3 new tabs.
+        </div>
+    </div>
+</body>
+</html>

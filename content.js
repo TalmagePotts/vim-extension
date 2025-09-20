@@ -1,0 +1,873 @@
+(function() {
+  'use strict';
+
+  // Inject CSS styles
+  const css = `
+    #vimium-omnibar {
+      position: fixed !important;
+      top: 50% !important;
+      left: 50% !important;
+      transform: translate(-50%, -50%) !important;
+      width: 600px !important;
+      max-width: 90vw !important;
+      background: #1a1a1a !important;
+      border: 2px solid #ff9632 !important;
+      border-radius: 8px !important;
+      z-index: 10000 !important;
+      font-family: monospace !important;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.5) !important;
+    }
+    #vimium-omnibar input {
+      width: 100% !important;
+      padding: 15px !important;
+      background: transparent !important;
+      border: none !important;
+      color: #fff !important;
+      font-size: 16px !important;
+      outline: none !important;
+      box-sizing: border-box !important;
+    }
+    .vimium-find-highlight {
+      background-color: #ffff00 !important;
+      color: #000 !important;
+      padding: 1px 2px !important;
+      border-radius: 2px !important;
+    }
+    .vimium-find-highlight.current {
+      background-color: #ff9632 !important;
+    }
+    .vimium-link-hint {
+      position: fixed !important;
+      background: #ff9632 !important;
+      color: #000 !important;
+      font-family: monospace !important;
+      font-size: 12px !important;
+      font-weight: bold !important;
+      padding: 2px 4px !important;
+      border-radius: 2px !important;
+      z-index: 10000 !important;
+      pointer-events: none !important;
+      line-height: 1 !important;
+      text-shadow: none !important;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.3) !important;
+    }
+    #vimium-find-dialog {
+      position: fixed !important;
+      bottom: 20px !important;
+      left: 20px !important;
+      background: #1a1a1a !important;
+      color: #fff !important;
+      padding: 10px !important;
+      border-radius: 4px !important;
+      font-family: monospace !important;
+      font-size: 14px !important;
+      z-index: 10000 !important;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.3) !important;
+      border: 1px solid #333 !important;
+    }
+    #vimium-message {
+      position: fixed !important;
+      top: 20px !important;
+      right: 20px !important;
+      background: #1a1a1a !important;
+      color: #fff !important;
+      padding: 10px 15px !important;
+      border-radius: 4px !important;
+      font-family: monospace !important;
+      font-size: 14px !important;
+      z-index: 10000 !important;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.3) !important;
+      border: 1px solid #333 !important;
+    }
+    .cursor { animation: blink 1s infinite; }
+    @keyframes blink { 0%, 50% { opacity: 1; } 51%, 100% { opacity: 0; } }
+  `;
+  
+  const style = document.createElement('style');
+  style.textContent = css;
+  (document.head || document.documentElement).appendChild(style);
+
+  let isEnabled = true;
+  let mode = 'normal'; // normal, insert, visual, find
+  let keySequence = '';
+  let count = '';
+  let findMode = false;
+  let findQuery = '';
+  let findIndex = 0;
+  let findMatches = [];
+  let linkHintsMode = false;
+  let linkHints = [];
+  let visualMode = false;
+  let visualStart = null;
+  let marks = {};
+  let omnibarActive = false;
+
+  const keyMappings = {
+    // Navigation
+    'j': () => scrollBy(0, 60),
+    'k': () => scrollBy(0, -60),
+    'h': () => scrollBy(-60, 0),
+    'l': () => scrollBy(60, 0),
+    'gg': () => scrollToTop(),
+    'G': () => scrollToBottom(),
+    'd': () => scrollBy(0, window.innerHeight / 2),
+    'u': () => scrollBy(0, -window.innerHeight / 2),
+    'J': () => chrome.runtime.sendMessage({action: 'previousTab'}),
+    'K': () => chrome.runtime.sendMessage({action: 'nextTab'}),
+    'H': () => window.history.back(),
+    'L': () => window.history.forward(),
+    
+    // Link hints
+    'f': () => activateLinkHints('current'),
+    'F': () => activateLinkHints('newTab'),
+    
+    // Page actions
+    'r': () => location.reload(),
+    'yy': () => copyCurrentUrl(),
+    'gu': () => goUp(),
+    'gU': () => goToRoot(),
+    
+    // Tab management
+    't': () => chrome.runtime.sendMessage({action: 'newTab'}),
+    'x': () => chrome.runtime.sendMessage({action: 'closeTab'}),
+    'X': () => chrome.runtime.sendMessage({action: 'restoreTab'}),
+    'T': () => chrome.runtime.sendMessage({action: 'searchTabs'}),
+    
+    // Find
+    '/': () => enterFindMode(),
+    'n': () => findNext(),
+    'N': () => findPrevious(),
+    
+    // Modes
+    'i': () => enterInsertMode(),
+    'v': () => enterVisualMode(),
+    'V': () => enterVisualLineMode(),
+    'Escape': () => exitToNormalMode(),
+    
+    // Omnibar
+    'o': () => openOmnibar('current'),
+    'O': () => openOmnibar('newTab'),
+    'b': () => openOmnibar('bookmarks'),
+    'B': () => openOmnibar('bookmarksNewTab'),
+    
+    // Focus
+    'gi': () => focusInput(),
+    'gf': () => focusFrame(),
+    
+    // Marks
+    'm': (key) => setMark(key),
+    "'": (key) => jumpToMark(key),
+    
+    // Advanced
+    '?': () => showHelp(),
+    '^': () => chrome.runtime.sendMessage({action: 'visitPreviousTab'}),
+    'g0': () => chrome.runtime.sendMessage({action: 'firstTab'}),
+    'g$': () => chrome.runtime.sendMessage({action: 'lastTab'}),
+    '<<': () => chrome.runtime.sendMessage({action: 'moveTabLeft'}),
+    '>>': () => chrome.runtime.sendMessage({action: 'moveTabRight'}),
+    'yt': () => chrome.runtime.sendMessage({action: 'duplicateTab'}),
+    'yf': () => activateLinkHints('copy'),
+    'p': () => openClipboard('current'),
+    'P': () => openClipboard('newTab'),
+    'gE': () => editUrl(),
+    'gf': () => nextFrame(),
+    'gF': () => mainFrame(),
+    '+': () => chrome.runtime.sendMessage({action: 'zoomIn'}),
+    '-': () => chrome.runtime.sendMessage({action: 'zoomOut'}),
+    'z0': () => chrome.runtime.sendMessage({action: 'zoomReset'}),
+    'gs': () => viewSource(),
+    ']]': () => followNextLink(),
+    '[[': () => followPreviousLink()
+  };
+
+  function isInputElement(element) {
+    if (!element) return false;
+    const tagName = element.tagName.toLowerCase();
+    const inputTypes = ['input', 'textarea', 'select'];
+    if (inputTypes.includes(tagName)) return true;
+    if (element.contentEditable === 'true') return true;
+    return false;
+  }
+
+  function shouldIgnoreKey(event) {
+    if (!isEnabled) return true;
+    if (mode === 'insert') return true;
+    if (isInputElement(event.target)) return true;
+    if (event.ctrlKey || event.altKey || event.metaKey) return true;
+    return false;
+  }
+
+  function handleKeydown(event) {
+    if (shouldIgnoreKey(event)) return;
+
+    if (findMode) {
+      handleFindMode(event);
+      return;
+    }
+
+    if (linkHintsMode) {
+      handleLinkHints(event);
+      return;
+    }
+
+    if (omnibarActive) {
+      handleOmnibar(event);
+      return;
+    }
+
+    const key = event.key;
+    
+    if (key === 'Escape') {
+      resetState();
+      return;
+    }
+
+    if (key >= '0' && key <= '9' && keySequence === '') {
+      count += key;
+      event.preventDefault();
+      return;
+    }
+
+    keySequence += key;
+    
+    if (executeCommand(keySequence)) {
+      resetKeyState();
+      event.preventDefault();
+    } else if (!hasPartialMatch(keySequence)) {
+      resetKeyState();
+    } else {
+      event.preventDefault();
+    }
+  }
+
+  function executeCommand(sequence) {
+    const repeatCount = parseInt(count) || 1;
+    
+    if (keyMappings[sequence]) {
+      for (let i = 0; i < repeatCount; i++) {
+        keyMappings[sequence]();
+      }
+      return true;
+    }
+    
+    if (sequence.startsWith('m') && sequence.length === 2) {
+      setMark(sequence[1]);
+      return true;
+    }
+    
+    if (sequence.startsWith("'") && sequence.length === 2) {
+      jumpToMark(sequence[1]);
+      return true;
+    }
+    
+    return false;
+  }
+
+  function hasPartialMatch(sequence) {
+    return Object.keys(keyMappings).some(key => key.startsWith(sequence));
+  }
+
+  function resetKeyState() {
+    keySequence = '';
+    count = '';
+  }
+
+  function resetState() {
+    resetKeyState();
+    exitFindMode();
+    exitLinkHints();
+    exitVisualMode();
+    exitOmnibar();
+    mode = 'normal';
+  }
+
+  // Navigation functions
+  function scrollBy(x, y) {
+    window.scrollBy({
+      left: x,
+      top: y,
+      behavior: 'smooth'
+    });
+  }
+
+  function scrollToTop() {
+    window.scrollTo({
+      top: 0,
+      behavior: 'smooth'
+    });
+  }
+
+  function scrollToBottom() {
+    window.scrollTo({
+      top: document.body.scrollHeight,
+      behavior: 'smooth'
+    });
+  }
+
+  function copyCurrentUrl() {
+    navigator.clipboard.writeText(window.location.href).then(() => {
+      showMessage('URL copied to clipboard');
+    });
+  }
+
+  function goUp() {
+    const url = new URL(window.location.href);
+    const pathParts = url.pathname.split('/').filter(part => part);
+    if (pathParts.length > 0) {
+      pathParts.pop();
+      url.pathname = '/' + pathParts.join('/');
+      window.location.href = url.toString();
+    }
+  }
+
+  function goToRoot() {
+    const url = new URL(window.location.href);
+    url.pathname = '/';
+    url.search = '';
+    url.hash = '';
+    window.location.href = url.toString();
+  }
+
+  // Find mode functions
+  function enterFindMode() {
+    findMode = true;
+    findQuery = '';
+    createFindDialog();
+  }
+
+  function exitFindMode() {
+    findMode = false;
+    findQuery = '';
+    findMatches = [];
+    findIndex = 0;
+    removeFindDialog();
+    clearHighlights();
+  }
+
+  function createFindDialog() {
+    const dialog = document.createElement('div');
+    dialog.id = 'vimium-find-dialog';
+    dialog.style.cssText = `
+      position: fixed;
+      bottom: 20px;
+      left: 20px;
+      background: #1a1a1a;
+      color: #fff;
+      padding: 10px;
+      border-radius: 4px;
+      font-family: monospace;
+      font-size: 14px;
+      z-index: 10000;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.3);
+    `;
+    dialog.innerHTML = `
+      <div>Find: <span id="vimium-find-query"></span><span class="cursor">|</span></div>
+      <div id="vimium-find-count" style="font-size: 12px; opacity: 0.7;"></div>
+    `;
+    document.body.appendChild(dialog);
+  }
+
+  function removeFindDialog() {
+    const dialog = document.getElementById('vimium-find-dialog');
+    if (dialog) dialog.remove();
+  }
+
+  function updateFindDialog() {
+    const queryEl = document.getElementById('vimium-find-query');
+    const countEl = document.getElementById('vimium-find-count');
+    if (queryEl) queryEl.textContent = findQuery;
+    if (countEl && findMatches.length > 0) {
+      countEl.textContent = `${findIndex + 1} of ${findMatches.length}`;
+    }
+  }
+
+  function handleFindMode(event) {
+    if (event.key === 'Enter') {
+      exitFindMode();
+      event.preventDefault();
+      return;
+    }
+    
+    if (event.key === 'Escape') {
+      exitFindMode();
+      event.preventDefault();
+      return;
+    }
+    
+    if (event.key === 'Backspace') {
+      findQuery = findQuery.slice(0, -1);
+      performFind();
+      event.preventDefault();
+      return;
+    }
+    
+    if (event.key.length === 1) {
+      findQuery += event.key;
+      performFind();
+      event.preventDefault();
+    }
+  }
+
+  function performFind() {
+    clearHighlights();
+    findMatches = [];
+    findIndex = 0;
+    
+    if (!findQuery) {
+      updateFindDialog();
+      return;
+    }
+    
+    const walker = document.createTreeWalker(
+      document.body,
+      NodeFilter.SHOW_TEXT,
+      null,
+      false
+    );
+    
+    let node;
+    while (node = walker.nextNode()) {
+      const text = node.textContent;
+      const regex = new RegExp(findQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+      let match;
+      
+      while ((match = regex.exec(text)) !== null) {
+        findMatches.push({
+          node: node,
+          start: match.index,
+          end: match.index + match[0].length,
+          text: match[0]
+        });
+      }
+    }
+    
+    highlightMatches();
+    updateFindDialog();
+    
+    if (findMatches.length > 0) {
+      scrollToMatch(0);
+    }
+  }
+
+  function highlightMatches() {
+    findMatches.forEach((match, index) => {
+      const span = document.createElement('span');
+      span.className = `vimium-find-highlight ${index === findIndex ? 'current' : ''}`;
+      span.style.cssText = `
+        background-color: ${index === findIndex ? '#ff9632' : '#ffff00'};
+        color: #000;
+        padding: 1px 2px;
+        border-radius: 2px;
+      `;
+      
+      const range = document.createRange();
+      range.setStart(match.node, match.start);
+      range.setEnd(match.node, match.end);
+      range.surroundContents(span);
+    });
+  }
+
+  function clearHighlights() {
+    document.querySelectorAll('.vimium-find-highlight').forEach(el => {
+      const parent = el.parentNode;
+      parent.replaceChild(document.createTextNode(el.textContent), el);
+      parent.normalize();
+    });
+  }
+
+  function findNext() {
+    if (findMatches.length === 0) return;
+    findIndex = (findIndex + 1) % findMatches.length;
+    scrollToMatch(findIndex);
+    highlightMatches();
+  }
+
+  function findPrevious() {
+    if (findMatches.length === 0) return;
+    findIndex = (findIndex - 1 + findMatches.length) % findMatches.length;
+    scrollToMatch(findIndex);
+    highlightMatches();
+  }
+
+  function scrollToMatch(index) {
+    if (!findMatches[index]) return;
+    const highlight = document.querySelectorAll('.vimium-find-highlight')[index];
+    if (highlight) {
+      highlight.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center'
+      });
+    }
+  }
+
+  // Link hints functions
+  function activateLinkHints(action = 'current') {
+    linkHintsMode = true;
+    linkHints = [];
+    
+    const elements = getClickableElements();
+    elements.forEach((el, index) => {
+      const hint = createLinkHint(el, index, action);
+      linkHints.push(hint);
+    });
+  }
+
+  function getClickableElements() {
+    const selectors = [
+      'a[href]',
+      'button',
+      'input[type="button"]',
+      'input[type="submit"]',
+      '[onclick]',
+      '[role="button"]',
+      '[tabindex]:not([tabindex="-1"])'
+    ];
+    
+    return Array.from(document.querySelectorAll(selectors.join(', ')))
+      .filter(el => {
+        const rect = el.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0 && 
+               rect.top >= 0 && rect.left >= 0 &&
+               rect.bottom <= window.innerHeight && 
+               rect.right <= window.innerWidth;
+      });
+  }
+
+  function createLinkHint(element, index, action) {
+    const hint = generateHintText(index);
+    const rect = element.getBoundingClientRect();
+    
+    const hintEl = document.createElement('div');
+    hintEl.className = 'vimium-link-hint';
+    hintEl.textContent = hint;
+    hintEl.style.cssText = `
+      position: fixed;
+      top: ${rect.top}px;
+      left: ${rect.left}px;
+      background: #ff9632;
+      color: #000;
+      font-family: monospace;
+      font-size: 12px;
+      font-weight: bold;
+      padding: 2px 4px;
+      border-radius: 2px;
+      z-index: 10000;
+      pointer-events: none;
+      line-height: 1;
+    `;
+    
+    document.body.appendChild(hintEl);
+    
+    return {
+      element: element,
+      hintElement: hintEl,
+      hint: hint,
+      action: action,
+      matched: ''
+    };
+  }
+
+  function generateHintText(index) {
+    const chars = 'asdfghjkl';
+    let result = '';
+    let num = index;
+    
+    do {
+      result = chars[num % chars.length] + result;
+      num = Math.floor(num / chars.length);
+    } while (num > 0);
+    
+    return result;
+  }
+
+  function handleLinkHints(event) {
+    if (event.key === 'Escape') {
+      exitLinkHints();
+      event.preventDefault();
+      return;
+    }
+    
+    if (event.key.length === 1) {
+      const key = event.key.toLowerCase();
+      
+      linkHints.forEach(hint => {
+        if (hint.hint.startsWith(hint.matched + key)) {
+          hint.matched += key;
+          if (hint.matched === hint.hint) {
+            activateHint(hint);
+            exitLinkHints();
+          }
+        } else {
+          hint.hintElement.style.display = 'none';
+        }
+      });
+      
+      event.preventDefault();
+    }
+  }
+
+  function activateHint(hint) {
+    const element = hint.element;
+    const action = hint.action;
+    
+    switch (action) {
+      case 'current':
+        element.click();
+        break;
+      case 'newTab':
+        if (element.href) {
+          chrome.runtime.sendMessage({
+            action: 'openUrlInNewTab',
+            url: element.href
+          });
+        } else {
+          element.click();
+        }
+        break;
+      case 'copy':
+        if (element.href) {
+          navigator.clipboard.writeText(element.href);
+          showMessage('Link URL copied to clipboard');
+        }
+        break;
+    }
+  }
+
+  function exitLinkHints() {
+    linkHintsMode = false;
+    linkHints.forEach(hint => {
+      hint.hintElement.remove();
+    });
+    linkHints = [];
+  }
+
+  // Visual mode functions
+  function enterVisualMode() {
+    mode = 'visual';
+    visualMode = true;
+    visualStart = window.getSelection().getRangeAt(0).cloneRange();
+    showMessage('Visual mode');
+  }
+
+  function enterVisualLineMode() {
+    mode = 'visual';
+    visualMode = true;
+    showMessage('Visual line mode');
+  }
+
+  function exitVisualMode() {
+    mode = 'normal';
+    visualMode = false;
+    visualStart = null;
+  }
+
+  // Insert mode functions
+  function enterInsertMode() {
+    mode = 'insert';
+    showMessage('Insert mode');
+  }
+
+  function exitToNormalMode() {
+    mode = 'normal';
+    showMessage('Normal mode');
+  }
+
+  // Focus functions
+  function focusInput() {
+    const inputs = document.querySelectorAll('input[type="text"], input[type="email"], input[type="password"], input[type="search"], textarea');
+    if (inputs.length > 0) {
+      inputs[0].focus();
+      enterInsertMode();
+    }
+  }
+
+  function focusFrame() {
+    // Focus next frame if available
+    window.focus();
+  }
+
+  // Marks functions
+  function setMark(key) {
+    marks[key] = {
+      scrollX: window.scrollX,
+      scrollY: window.scrollY,
+      url: window.location.href
+    };
+    showMessage(`Mark '${key}' set`);
+  }
+
+  function jumpToMark(key) {
+    const mark = marks[key];
+    if (mark) {
+      if (mark.url === window.location.href) {
+        window.scrollTo(mark.scrollX, mark.scrollY);
+      } else {
+        window.location.href = mark.url;
+      }
+      showMessage(`Jumped to mark '${key}'`);
+    }
+  }
+
+  // Omnibar functions
+  function openOmnibar(type) {
+    omnibarActive = true;
+    chrome.runtime.sendMessage({
+      action: 'openOmnibar',
+      type: type
+    });
+  }
+
+  function handleOmnibar(event) {
+    if (event.key === 'Escape') {
+      exitOmnibar();
+      event.preventDefault();
+    }
+  }
+
+  function exitOmnibar() {
+    omnibarActive = false;
+    chrome.runtime.sendMessage({action: 'closeOmnibar'});
+  }
+
+  // Utility functions
+  function showMessage(text) {
+    const existing = document.getElementById('vimium-message');
+    if (existing) existing.remove();
+    
+    const message = document.createElement('div');
+    message.id = 'vimium-message';
+    message.textContent = text;
+    message.style.cssText = `
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      background: #1a1a1a;
+      color: #fff;
+      padding: 10px 15px;
+      border-radius: 4px;
+      font-family: monospace;
+      font-size: 14px;
+      z-index: 10000;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.3);
+    `;
+    
+    document.body.appendChild(message);
+    
+    setTimeout(() => {
+      if (message.parentNode) {
+        message.remove();
+      }
+    }, 2000);
+  }
+
+  function showHelp() {
+    chrome.runtime.sendMessage({action: 'openHelp'});
+  }
+
+  function viewSource() {
+    window.location.href = 'view-source:' + window.location.href;
+  }
+
+  function editUrl() {
+    const newUrl = prompt('Edit URL:', window.location.href);
+    if (newUrl && newUrl !== window.location.href) {
+      window.location.href = newUrl;
+    }
+  }
+
+  function openClipboard(target) {
+    navigator.clipboard.readText().then(text => {
+      if (target === 'newTab') {
+        chrome.runtime.sendMessage({
+          action: 'openUrlInNewTab',
+          url: text
+        });
+      } else {
+        window.location.href = text;
+      }
+    });
+  }
+
+  function followNextLink() {
+    const nextSelectors = [
+      'a[rel="next"]',
+      'a:contains("next")',
+      'a:contains("Next")',
+      'a:contains(">")',
+      'a:contains("→")'
+    ];
+    
+    for (const selector of nextSelectors) {
+      const link = document.querySelector(selector);
+      if (link) {
+        link.click();
+        return;
+      }
+    }
+  }
+
+  function followPreviousLink() {
+    const prevSelectors = [
+      'a[rel="prev"]',
+      'a[rel="previous"]',
+      'a:contains("previous")',
+      'a:contains("Previous")',
+      'a:contains("<")',
+      'a:contains("←")'
+    ];
+    
+    for (const selector of prevSelectors) {
+      const link = document.querySelector(selector);
+      if (link) {
+        link.click();
+        return;
+      }
+    }
+  }
+
+  function nextFrame() {
+    const frames = Array.from(document.querySelectorAll('iframe'));
+    // Implementation for frame navigation would go here
+  }
+
+  function mainFrame() {
+    if (window.parent !== window) {
+      window.parent.focus();
+    }
+  }
+
+  // Initialize
+  document.addEventListener('keydown', handleKeydown, true);
+  document.addEventListener('keyup', (event) => {
+    if (event.key === 'Escape') {
+      resetState();
+    }
+  });
+
+  // Listen for messages from background script
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    switch (message.action) {
+      case 'toggleEnabled':
+        isEnabled = !isEnabled;
+        showMessage(isEnabled ? 'Vim navigation enabled' : 'Vim navigation disabled');
+        break;
+      case 'focusInput':
+        focusInput();
+        break;
+    }
+  });
+
+  console.log('Vim Navigation Extension: Content script loaded');
+  console.log('Document ready state:', document.readyState);
+  console.log('Extension enabled:', isEnabled);
+  console.log('Current mode:', mode);
+  showMessage('Vim navigation loaded');
+  
+  // Debug: Log when keys are pressed
+  document.addEventListener('keydown', (e) => {
+    if (!shouldIgnoreKey(e)) {
+      console.log('Vim Navigation: Key pressed:', e.key, 'Mode:', mode, 'Enabled:', isEnabled);
+    }
+  }, true);
+
+})();
