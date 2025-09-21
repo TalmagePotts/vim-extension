@@ -228,6 +228,7 @@
     ']': () => window.history.forward()
   };
 
+
   function isInputElement(element) {
     if (!element) return false;
     
@@ -269,6 +270,7 @@
     if (event.ctrlKey && !event.altKey && !event.metaKey) {
       return false; // Don't ignore Ctrl+key combinations
     }
+    
     
     if (isInputElement(event.target)) return true;
     if (event.altKey || event.metaKey) return true;
@@ -337,6 +339,7 @@
         return;
       }
     }
+
     
     if (key === 'Escape') {
       resetState();
@@ -500,6 +503,7 @@
       behavior: 'instant'
     });
   }
+
 
   function copyCurrentUrl() {
     navigator.clipboard.writeText(window.location.href).then(() => {
