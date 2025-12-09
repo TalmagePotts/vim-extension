@@ -18,48 +18,66 @@ A comprehensive Chrome extension that provides invisible Vim-style keyboard navi
 
 ## Keyboard Commands
 
+### General
+- Most commands support count prefixes (e.g., `5j` scrolls down 5 times).
+- `Escape` - Return to normal mode from any other mode.
+- `?` - Show help page.
+
 ### Navigation
-- `j/k` - Scroll down/up
-- `h/l` - Scroll left/right  
-- `gg/G` - Scroll to top/bottom
-- `d/u` - Scroll half page down/up
+- `j/k` - Scroll down/up.
+- `h/l` - Scroll left/right.
+- `d/u` - Scroll half page down/up.
+- `gg/G` - Scroll to top/bottom of page.
+- `H/L` - Navigate browser history back/forward.
+- `gu` - Go up one level in the URL path.
+- `gU` - Go to the root of the current domain.
+- `gF` - Return to the main frame.
+- `]]` / `[[` - Follow next/previous pagination links.
 
 ### Link Hints
-- `f` - Open link in current tab
-- `F` - Open link in new tab
-- `yf` - Copy link URL
+- `f` / `F` - Open link in current tab (F for enhanced detection).
+- `yf` / `yF` - Copy link URL to clipboard (yF for enhanced detection).
 
 ### Find
-- `/` - Enter find mode
-- `n/N` - Next/previous match
+- `/` - Enter find mode.
+- `n/N` - Navigate to next/previous match.
 
 ### Tab Management
-- `t` - New tab
-- `x/X` - Close/restore tab
-- `J/K` - Previous/next tab
-- `g0/g$` - First/last tab
-- `^` - Previously visited tab
-
-### Page Actions
-- `r` - Reload
-- `yy` - Copy URL
-- `gu/gU` - Go up URL/to root
-- `H/L` - History back/forward
+- `t` - Open a new tab.
+- `x` - Close current tab.
+- `X` - Restore the last closed tab.
+- `J/K` - Navigate to previous/next tab.
+- `g0/g$` - Navigate to the first/last tab.
+- `^` - Switch to the previously active tab.
+- `yt` - Duplicate current tab.
+- `T` - Open searchable tab list (Omnibar for tabs).
+- `<<` / `>>` - Reorder tabs left/right.
 
 ### Omnibar
-- `o/O` - Open URL (current/new tab)
-- `b/B` - Search bookmarks (current/new tab)
+- `o`/`O` - Open URLs or search in current/new tab.
+- `b`/`B` - Search bookmarks in current/new tab.
 
 ### Modes
-- `i` - Insert mode
-- `v/V` - Visual/visual line mode
-- `gi` - Focus first input
-- `Escape` - Return to normal mode
+- `i` - Enter insert mode (Vim commands disabled).
+- `gi` - Focus the first input field and enter insert mode.
+- `v` - Enter character-wise visual mode.
+- `V` - Enter line-wise visual mode.
 
-### Help
-- `?` - Show help page
+### Marks
+- `m{a-z}` - Set a local mark at the current position (e.g., `ma`).
+- `'{a-z}` - Jump to a local mark (e.g., `'a`).
 
-For complete command list, press `?` after installation.
+### Page Actions
+- `r` - Reload current page.
+- `yy` - Copy current page URL to clipboard.
+- `gE` - Edit current URL.
+- `gs` - View source of the current page.
+- `p`/`P` - Open clipboard content in current/new tab.
+
+### Zoom Control
+- `+` - Increase zoom level.
+- `-` - Decrease zoom level.
+- `z0` - Reset zoom level to 100%.
 
 ## Installation Instructions
 
