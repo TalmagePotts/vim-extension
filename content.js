@@ -342,7 +342,13 @@
 
     
     if (key === 'Escape') {
-      resetState();
+      // If we're in a textbox, unfocus it first
+      if (isInputElement(event.target)) {
+        event.target.blur();
+        showMessage('Unfocused input - Normal mode');
+      } else {
+        resetState();
+      }
       event.preventDefault();
       event.stopPropagation();
       return;
